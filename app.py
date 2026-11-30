@@ -17,23 +17,20 @@ def get_conn():
     return conn
 
 
-def init_db(seed_random=True):
+def init_db(seed_random_movs=True):
     conn = get_conn()
     cur = conn.cursor()
 
     cur.executescript(
         """
-        DROP TABLE IF EXISTS movimientos;
-        DROP TABLE IF EXISTS productos;
-
-        CREATE TABLE productos (
+        CREATE TABLE IF NOT EXISTS productos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nombre TEXT NOT NULL UNIQUE,
             categoria TEXT NOT NULL,
             precio REAL NOT NULL CHECK (precio >= 0)
         );
 
-        CREATE TABLE movimientos (
+        CREATE TABLE IF NOT EXISTS movimientos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             producto_id INTEGER NOT NULL,
             tipo TEXT NOT NULL CHECK (tipo IN ('ENTRADA', 'SALIDA')),
@@ -46,19 +43,25 @@ def init_db(seed_random=True):
         """
     )
 
-    productos_iniciales = [
-        ("Laptop Pro", "Electrónica", 1200.00),
-        ("Mouse Inalámbrico", "Accesorios", 25.50),
-        ("Teclado Mecánico", "Accesorios", 85.00),
-        ("Monitor 27\"", "Electrónica", 320.00),
-        ("Silla Ergonómica", "Muebles", 250.00),
-    ]
-    cur.executemany(
-        "INSERT INTO productos (nombre, categoria, precio) VALUES (?, ?, ?)",
-        productos_iniciales,
-    )
+    # Insertar productos por defecto solo si la tabla está vacía
+    cur.execute("SELECT COUNT(*) FROM productos")
+    total_prods = cur.fetchone()[0]
 
-    if seed_random:
+    if total_prods == 0:
+        productos_iniciales = [
+            ("Laptop Pro", "Electrónica", 1200.00),
+            ("Mouse Inalámbrico", "Accesorios", 25.50),
+            ("Teclado Mecánico", "Accesorios", 85.00),
+            ("Monitor 27\"", "Electrónica", 320.00),
+            ("Silla Ergonómica", "Muebles", 250.00),
+        ]
+        cur.executemany(
+            "INSERT INTO productos (nombre, categoria, precio) VALUES (?, ?, ?)",
+            productos_iniciales,
+        )
+
+    if seed_random_movs:
+        cur.execute("DELETE FROM movimientos")
         cur.execute("SELECT id FROM productos")
         ids_productos = [row[0] for row in cur.fetchall()]
         movs = []
@@ -107,14 +110,44 @@ try:
     conn.execute("SELECT 1 FROM movimientos LIMIT 1")
     conn.close()
 except sqlite3.OperationalError:
-    init_db(seed_random=True)
+    init_db(seed_random_movs=True)
 
-# Barra lateral: resetear con datos aleatorios
+# Barra lateral: regenerar movimientos conservando tus productos
 with st.sidebar:
     st.header("Base de Datos")
-    if st.button("Regenerar datos aleatorios"):
-        init_db(seed_random=True)
+    if st.button("Regenerar movimientos aleatorios"):
+        init_db(seed_random_movs=True)
         st.rerun()
+
+# Nuevo bloque: agregar tus propios productos
+st.subheader("Agregar nuevo producto")
+with st.form("form_producto", clear_on_submit=True):
+    c1, c2, c3, c4 = st.columns([3, 2, 2, 2])
+    nuevo_nombre = c1.text_input("Nombre del producto", placeholder="Ej. Helado de Coco")
+    nueva_cat = c2.text_input("Categoría", placeholder="Ej. Postres")
+    nuevo_precio = c3.number_input("Precio unitario", min_value=0.0, value=1.50, step=0.25)
+    guardar_prod = c4.form_submit_button("Añadir producto")
+
+    if guardar_prod:
+        nombre_limpio = nuevo_nombre.strip()
+        cat_limpia = nueva_cat.strip() or "General"
+        if not nombre_limpio:
+            st.warning("Escribe un nombre para el producto.")
+        else:
+            try:
+                conn = get_conn()
+                conn.execute(
+                    "INSERT INTO productos (nombre, categoria, precio) VALUES (?, ?, ?)",
+                    (nombre_limpio, cat_limpia, float(nuevo_precio)),
+                )
+                conn.commit()
+                conn.close()
+                st.success(f"Producto '{nombre_limpio}' agregado.")
+                st.rerun()
+            except sqlite3.IntegrityError:
+                st.error("Ese producto ya existe (el nombre debe ser único).")
+
+st.markdown("---")
 
 df_movs, df_prods = cargar_datos()
 
