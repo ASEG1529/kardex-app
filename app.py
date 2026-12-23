@@ -64,13 +64,29 @@ def init_db(seed_random_movs=True):
         cur.execute("DELETE FROM movimientos")
         cur.execute("SELECT id FROM productos")
         ids_productos = [row[0] for row in cur.fetchall()]
+        stock_sim = {pid: 0 for pid in ids_productos}
         movs = []
+
+        # Stock base de ENTRADA por producto para evitar negativos al simular
+        for pid in ids_productos:
+            cant_base = random.randint(15, 40)
+            stock_sim[pid] += cant_base
+            movs.append((pid, "ENTRADA", cant_base, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+
+        # Movimientos aleatorios respetando el stock simulado
         for _ in range(35):
             pid = random.choice(ids_productos)
             tipo = random.choice(["ENTRADA", "SALIDA"])
-            cant = random.randint(1, 12)
             fecha = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            movs.append((pid, tipo, cant, fecha))
+
+            if tipo == "SALIDA" and stock_sim[pid] > 0:
+                cant = random.randint(1, min(12, stock_sim[pid]))
+                stock_sim[pid] -= cant
+                movs.append((pid, "SALIDA", cant, fecha))
+            else:
+                cant = random.randint(1, 12)
+                stock_sim[pid] += cant
+                movs.append((pid, "ENTRADA", cant, fecha))
 
         cur.executemany(
             "INSERT INTO movimientos (producto_id, tipo, cantidad, fecha) VALUES (?, ?, ?, ?)",
